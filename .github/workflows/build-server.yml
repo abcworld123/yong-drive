@@ -29,8 +29,14 @@ jobs:
         with:
           java-version: '25'
           distribution: 'graalvm-community'
-          cache: 'gradle'
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Replaces setup-graalvm's `cache: 'gradle'`, which only restores on an exact key match, so
+      # every build-file change re-downloaded everything. setup-gradle falls back to the closest
+      # entry and, with the key, also keeps the configuration cache in server/.gradle.
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Build native image
         run: ./gradlew nativeCompile --no-daemon
