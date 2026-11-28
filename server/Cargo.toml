@@ -1,0 +1,33 @@
+[package]
+name = "yong-drive-server"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+axum = "0.8.9"
+bcrypt = "0.19.3"
+bytes = "1.12.2"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+form_urlencoded = "1.2.3"
+futures-util = "0.3.34"
+rand = "0.10.4"
+redis = { version = "1.8.3", default-features = false, features = ["tokio-comp", "connection-manager"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "fs", "io-util", "signal", "sync"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
+tower-http = { version = "0.7.1", features = ["cors"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+walkdir = "2.5.1"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "query"] }
+tempfile = "3.27.0"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

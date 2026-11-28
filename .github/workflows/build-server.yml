@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   build:
-    # Same Ubuntu release as the Pi, so the binary's glibc matches.
+    # Same Ubuntu release as the Pi, so the binary's glibc matches. The default aarch64 target is
+    # plain ARMv8-A, so the binary also runs on the Pi 4's Cortex-A72; never add target-cpu=native.
     runs-on: ubuntu-26.04-arm
     defaults:
       run:
@@ -25,25 +26,18 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - uses: graalvm/setup-graalvm@v1
-        with:
-          java-version: '25'
-          distribution: 'graalvm-community'
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
 
-      # Replaces setup-graalvm's `cache: 'gradle'`, which only restores on an exact key match, so
-      # every build-file change re-downloaded everything. setup-gradle falls back to the closest
-      # entry and, with the key, also keeps the configuration cache in server/.gradle.
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: Swatinem/rust-cache@v2
         with:
-          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          workspaces: server
 
-      - name: Build native image
-        run: ./gradlew nativeCompile --no-daemon
+      - name: Build
+        run: cargo build --release --locked
 
       # tar keeps the executable bit, which zipped artifacts drop.
       - name: Package artifact
-        run: tar -czf "server-${GITHUB_SHA}.tar.gz" -C build/native/nativeCompile yong-drive-server
+        run: tar -czf "server-${GITHUB_SHA}.tar.gz" -C target/release yong-drive-server
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
@@ -56,9 +50,7 @@ jobs:
       # The Pi still pulls the rolling `latest` release; drop the next two steps once the
       # deploy dashboard deploys from the artifact (docs/deploy.md §6).
       - name: Rename binary
-        run: |
-          mv build/native/nativeCompile/yong-drive-server \
-             yong-drive-server-linux-arm64
+        run: cp target/release/yong-drive-server yong-drive-server-linux-arm64
 
       - name: Publish rolling release
         uses: softprops/action-gh-release@v3
