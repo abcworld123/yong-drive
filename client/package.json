@@ -19,7 +19,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-dropzone": "^20.2.1",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "sweetalert2": "^11.26.26",
     "use-long-press": "^3.3.0",
     "zustand": "^5.1.0"
@@ -31,7 +31,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "jsdom": "^31.0.1",
-    "oxlint": "^1.95.0",
+    "oxlint": "^1.96.0",
     "postcss": "^8.5.34",
     "postcss-fail-on-warn": "^0.2.1",
     "sass": "^1.108.2",
