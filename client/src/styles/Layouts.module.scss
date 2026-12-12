@@ -174,7 +174,7 @@
 
 /* responsive web (mobile) */
 
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .mainContainer {
     gap: 50px 0;
     padding: 60px 0;
@@ -231,7 +231,7 @@
 
 /* only desktop */
 
-@media (min-width: 481px) {
+@media (min-width: 641px) {
   .objectIcon:hover {
     background-color: #e5f3ff;
     border-color: #c6e3fd;
