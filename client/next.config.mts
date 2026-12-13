@@ -7,6 +7,9 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 const nextConfig: NextConfig = {
   // reactStrictMode: true,
   output: 'standalone',
+  async headers() {
+    return [{ source: '/', headers: [{ key: 'Cache-Control', value: 'no-cache' }] }];
+  },
   turbopack: {
     resolveAlias: {
       svg: path.resolve(dirname, './components/assets/svg'),
