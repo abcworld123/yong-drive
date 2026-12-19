@@ -12,16 +12,16 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock", "s
 form_urlencoded = "1.2.3"
 futures-util = "0.3.34"
 rand = "0.10.5"
-redis = { version = "1.8.4", default-features = false, features = ["tokio-comp", "connection-manager"] }
+redis = { version = "1.8.5", default-features = false, features = ["tokio-comp", "connection-manager"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "fs", "io-util", "signal", "sync"] }
 tokio-util = { version = "0.7.20", features = ["io"] }
 tower-http = { version = "0.7.1", features = ["cors"] }
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 walkdir = "3.1.1"
-zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "query"] }
