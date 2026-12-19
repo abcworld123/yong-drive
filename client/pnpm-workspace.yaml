@@ -2,3 +2,4 @@ allowBuilds:
   '@parcel/watcher': true
 minimumReleaseAgeExclude:
   - postcss@8.5.35
+  - sass@2.2.0
