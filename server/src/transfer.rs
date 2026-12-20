@@ -1,12 +1,13 @@
 use std::fs::File;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
 
 use axum::Json;
 use axum::body::{Body, Bytes};
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -99,6 +100,9 @@ pub async fn download(
     {
         let key = format!("{}{name}", request.path);
         let path = state.storage.resolve(&request.bucket, &key)?;
+        if let Some(prefix) = &state.config.accel_redirect_prefix {
+            return accel_redirect(prefix, &paths::storage_root(&state.config.storage_root), path, name).await;
+        }
         return single_file(path, name, &headers).await;
     }
     zip_response(&state.storage, request).await
@@ -118,6 +122,30 @@ fn parse_form(body: &[u8]) -> DownloadRequest {
     request.bucket = bucket.unwrap_or_default();
     request.path = path.unwrap_or_default();
     request
+}
+
+/// Leaves the bytes, `Range` and `Content-Length` to nginx, which can `sendfile` them.
+async fn accel_redirect(prefix: &str, root: &Path, path: PathBuf, name: &str) -> ApiResult<Response> {
+    let uri = accel_uri(prefix, root, &path);
+    if !blocking(move || Ok(path.is_file())).await? {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    }
+    let headers = [
+        (HeaderName::from_static("x-accel-redirect"), HeaderValue::from_str(&uri).map_err(io::Error::other)?),
+        (header::CONTENT_TYPE, HeaderValue::from_static("application/octet-stream")),
+        (header::CONTENT_DISPOSITION, disposition(name)),
+    ];
+    Ok(headers.into_response())
+}
+
+fn accel_uri(prefix: &str, root: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).expect("resolved paths are inside the storage root");
+    let mut uri = prefix.trim_end_matches('/').to_owned();
+    for part in relative {
+        uri.push('/');
+        uri.push_str(&percent_encode(part.as_bytes()));
+    }
+    uri
 }
 
 /// Supports a single `Range` so download managers can resume and split (IDM). Several ranges
@@ -325,7 +353,7 @@ fn zip_name(path: &str, filenames: &[String]) -> String {
 }
 
 fn disposition(filename: &str) -> HeaderValue {
-    header_value(&format!("attachment; filename=\"{}\"", encode_filename(filename)))
+    header_value(&format!("attachment; filename=\"{}\"", percent_encode(filename.as_bytes())))
 }
 
 fn header_value(value: &str) -> HeaderValue {
@@ -333,9 +361,9 @@ fn header_value(value: &str) -> HeaderValue {
 }
 
 /// Java's `URLEncoder.encode` with `+` turned back into `%20`, which the client decodes.
-fn encode_filename(name: &str) -> String {
+fn percent_encode(name: &[u8]) -> String {
     let mut out = String::with_capacity(name.len());
-    for byte in name.bytes() {
+    for &byte in name {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'*' | b'_') {
             out.push(byte as char);
         } else {
@@ -395,9 +423,16 @@ mod tests {
 
     #[test]
     fn filenames_are_percent_encoded_like_java() {
-        assert_eq!(encode_filename("a b.txt"), "a%20b.txt");
-        assert_eq!(encode_filename("사진.zip"), "%EC%82%AC%EC%A7%84.zip");
-        assert_eq!(encode_filename("a+b(1)~.txt"), "a%2Bb%281%29%7E.txt");
+        assert_eq!(percent_encode("a b.txt".as_bytes()), "a%20b.txt");
+        assert_eq!(percent_encode("사진.zip".as_bytes()), "%EC%82%AC%EC%A7%84.zip");
+        assert_eq!(percent_encode("a+b(1)~.txt".as_bytes()), "a%2Bb%281%29%7E.txt");
+    }
+
+    #[test]
+    fn accel_uris_encode_each_part_so_nginx_decodes_the_exact_name() {
+        let uri = |path: &str| accel_uri("/_files/", Path::new("/data/storage"), Path::new(path));
+        assert_eq!(uri("/data/storage/b/사진/a b.txt"), "/_files/b/%EC%82%AC%EC%A7%84/a%20b.txt");
+        assert_eq!(uri("/data/storage/b/100%?#+.txt"), "/_files/b/100%25%3F%23%2B.txt");
     }
 
     #[test]

@@ -35,29 +35,34 @@ fn server() -> &'static Server {
             };
         }
         let storage_root = tempfile::tempdir().unwrap().keep();
-        let config = Config {
-            host: "127.0.0.1".into(),
-            port: 0,
-            auth_password: bcrypt::hash(PASSWORD, 4).unwrap(),
-            storage_root: storage_root.clone(),
-            redis_url: REDIS_URL.into(),
-            cors_allowed_origins: vec![],
-            cid_ttl: std::time::Duration::from_secs(600),
-            object_list_ttl: std::time::Duration::from_secs(600),
-        };
-        // The server needs a runtime that outlives every test's own runtime.
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let runtime = tokio::runtime::Runtime::new().unwrap();
-            runtime.block_on(async move {
-                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-                tx.send(listener.local_addr().unwrap()).unwrap();
-                axum::serve(listener, router(App::new(config).unwrap())).await.unwrap();
-            });
-        });
-        let address = rx.recv().unwrap();
-        Server { base: format!("http://{address}"), storage_root, password: PASSWORD.to_owned() }
+        let base = start(storage_root.clone(), None);
+        Server { base, storage_root, password: PASSWORD.to_owned() }
     })
+}
+
+fn start(storage_root: PathBuf, accel_redirect_prefix: Option<String>) -> String {
+    let config = Config {
+        host: "127.0.0.1".into(),
+        port: 0,
+        auth_password: bcrypt::hash(PASSWORD, 4).unwrap(),
+        storage_root,
+        accel_redirect_prefix,
+        redis_url: REDIS_URL.into(),
+        cors_allowed_origins: vec![],
+        cid_ttl: std::time::Duration::from_secs(600),
+        object_list_ttl: std::time::Duration::from_secs(600),
+    };
+    // The server needs a runtime that outlives every test's own runtime.
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async move {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            tx.send(listener.local_addr().unwrap()).unwrap();
+            axum::serve(listener, router(App::new(config).unwrap())).await.unwrap();
+        });
+    });
+    format!("http://{}", rx.recv().unwrap())
 }
 
 struct Test {
@@ -374,6 +379,43 @@ async fn download_reads_the_form_body_and_sends_one_file_raw() {
     assert_eq!(response.headers()[header::ACCEPT_RANGES], "bytes");
     assert_eq!(response.headers()[header::CONTENT_LENGTH], "1");
     assert_eq!(response.text().await.unwrap(), "A");
+}
+
+#[tokio::test]
+async fn with_an_accel_prefix_one_file_is_handed_to_nginx_and_a_zip_is_not() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::create_dir(root.path().join("b")).unwrap();
+    std::fs::write(root.path().join("b/a b.txt"), "A").unwrap();
+    std::fs::write(root.path().join("b/c.txt"), "C").unwrap();
+    let base = start(root.path().to_owned(), Some("/_files".into()));
+    let http = reqwest::Client::new();
+    let login = http.post(format!("{base}/auth/login")).json(&json!({ "pw": PASSWORD })).send().await.unwrap();
+    let cid = cookie(login.headers(), "cid").unwrap();
+    let download = async |form: &'static str, cid: &str| {
+        http.post(format!("{base}/object/download"))
+            .header(header::COOKIE, format!("cid={cid}"))
+            .body(form)
+            .send()
+            .await
+            .unwrap()
+    };
+
+    let response = download("bucket=b&path=&filenames=a+b.txt", &cid).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-accel-redirect"], "/_files/b/a%20b.txt");
+    assert_eq!(response.headers()[header::CONTENT_DISPOSITION], "attachment; filename=\"a%20b.txt\"");
+    assert_eq!(response.text().await.unwrap(), "");
+
+    let response = download("bucket=b&path=&filenames=gone.txt", &cid).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    let response = download("bucket=b&path=&filenames=a+b.txt&filenames=c.txt", &cid).await;
+    assert!(!response.headers().contains_key("x-accel-redirect"));
+    assert!(response.bytes().await.unwrap().starts_with(b"PK"));
+
+    let response = download("bucket=b&path=&filenames=a+b.txt", "wrong").await;
+    assert!(!response.status().is_success());
+    assert!(!response.headers().contains_key("x-accel-redirect"));
 }
 
 #[tokio::test]
